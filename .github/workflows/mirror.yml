@@ -1,0 +1,37 @@
+name: Mirror TG to MAX
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency: { group: mirror-max, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: MAX certificate
+        run: |
+          curl -fsSL --max-time 20 https://gu-st.ru/content/Other/doc/russian_trusted_root_ca.cer -o ca.cer || true
+          openssl x509 -in ca.cer -out ca.pem 2>/dev/null || openssl x509 -inform DER -in ca.cer -out ca.pem || true
+          if [ -s ca.pem ]; then echo "NODE_EXTRA_CA_CERTS=$PWD/ca.pem" >> "$GITHUB_ENV"; fi
+      - name: Mirror
+        env:
+          MIRROR_SINCE: "2026-12-26T00:00:00+03:00"
+          ONLY_PROJECT: homeo
+          PROJECTS: ${{ secrets.PROJECTS }}
+          TG_MIRROR_BOT_TOKEN: ${{ secrets.TG_MIRROR_BOT_TOKEN }}
+          TG_CHANNEL_ID: ${{ secrets.TG_CHANNEL_ID }}
+          MAX_TOKEN: ${{ secrets.MAX_TOKEN }}
+          MAX_CHANNEL_ID: ${{ secrets.MAX_CHANNEL_ID }}
+          SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+        run: node mirror-max.js
