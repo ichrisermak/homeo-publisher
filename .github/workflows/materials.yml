@@ -1,0 +1,37 @@
+name: Материалы Анны в таблицу
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  materials:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: { group: materials, cancel-in-progress: false }
+    steps:
+      - name: Engine
+        uses: actions/checkout@v4
+        with:
+          repository: ichrisermak/yarkilab-content-engine
+          token: ${{ secrets.ENGINE_TOKEN }}
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Install
+        working-directory: engine
+        run: npm install --no-audit --no-fund
+      - name: Materials bot
+        working-directory: engine
+        env:
+          PROJECTS: ${{ secrets.PROJECTS }}
+          TG_MATERIALS_BOT_TOKEN: ${{ secrets.TG_MATERIALS_BOT_TOKEN }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          ONLY_PROJECT: homeo
+          FAIL_IF_ALL: "1"
+        run: node run.js materials.js
