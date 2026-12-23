@@ -3,7 +3,7 @@
  * Берёт новые посты канала через бота зеркала и ставит их в MAX. Больше ничего не публикует.
  *
  * Правила:
- *  - посты с датой раньше MIRROR_SINCE не переносятся, только отмечаются в журнале;
+ *  - посты с датой раньше SINCE не переносятся, только отмечаются в журнале;
  *  - пост, который уже есть в журнале «Зеркало TG→Max», второй раз не отправляется;
  *  - журнал не читается – ничего не отправляем, посты ждут в очереди Telegram (до 24 часов);
  *  - если неясно, дошло ли сообщение до MAX, повтора нет, в журнале ⚠️.
@@ -17,6 +17,7 @@ const path = require("node:path");
 const TG_API = process.env.TG_API || "https://api.telegram.org";
 const MAX_HOSTS = (process.env.MAX_API || "https://platform-api2.max.ru,https://platform-api.max.ru").split(",");
 const SHEETS_API = process.env.SHEETS_API || "https://sheets.googleapis.com";
+const SINCE = process.env.TEST_SINCE || "2026-12-24T00:00:00+03:00"; // дата старта, значение MIRROR_SINCE в mirror.yml не используется
 const LOG_SHEET = "Зеркало TG→Max";
 const TG_FILE_LIMIT = 20 * 1024 * 1024; // больше Telegram ботам не отдаёт
 const MAX_TEXT = 4000;
@@ -34,8 +35,8 @@ function settings() {
     s[k] = get(k);
     if (!s[k]) throw new Error(`нет настройки ${k}`);
   }
-  s.since = Date.parse(process.env.MIRROR_SINCE || "") / 1000;
-  if (!s.since) throw new Error("нет даты MIRROR_SINCE");
+  s.since = Date.parse(SINCE) / 1000;
+  if (!s.since) throw new Error("неверная дата SINCE");
   return s;
 }
 
@@ -51,6 +52,17 @@ async function tg(s, method, params = {}) {
   const data = await res.json();
   if (!data.ok) throw new Error(`Telegram ${method}: ${data.description}`);
   return data.result;
+}
+
+/** Видно ли боту канал: пишем в журнал запуска, на перенос не влияет */
+async function checkBot(s) {
+  try {
+    const me = await tg(s, "getMe"), hook = await tg(s, "getWebhookInfo");
+    console.log(`[бот] @${me.username}, вебхук ${hook.url ? "ЕСТЬ" : "нет"}, в очереди ${hook.pending_update_count}, виды: ${(hook.allowed_updates || ["все"]).join(",")}`);
+    const chat = await tg(s, "getChat", { chat_id: s.TG_CHANNEL_ID });
+    const m = await tg(s, "getChatMember", { chat_id: s.TG_CHANNEL_ID, user_id: me.id });
+    console.log(`[бот] канал @${chat.username || "без имени"}, роль бота: ${m.status}`);
+  } catch (e) { console.log(`[бот] ⚠️ проверка: ${short(e)}`); }
 }
 
 async function download(s, fileId, kind) {
@@ -342,8 +354,9 @@ async function handle(s, group, log) {
 async function main() {
   const s = settings();
   await connectMax(s);
+  await checkBot(s);
   const log = await readLog(s);
-  console.log(`[Зеркало] MAX отвечает, журнал читается (${log.size} записей). Переносим посты с ${process.env.MIRROR_SINCE}`);
+  console.log(`[Зеркало] MAX отвечает, журнал читается (${log.size} записей). Переносим посты с ${SINCE}`);
 
   for (let round = 0; round < 10; round++) {
     const updates = await tg(s, "getUpdates", { timeout: 0, limit: 100, allowed_updates: ["channel_post"] });
